@@ -1,6 +1,8 @@
 package main
 
 import (
+	"reflect"
+	"strings"
 	"testing"
 
 	extapi "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -9,6 +11,7 @@ import (
 func TestLoadConfig(t *testing.T) {
 	t.Parallel()
 
+	zoneID := 12345
 	tests := []struct {
 		name    string
 		raw     string
@@ -25,6 +28,13 @@ func TestLoadConfig(t *testing.T) {
 			raw:  `{"secretRef":"my-secret","secretNamespace":"ns","secretKey":"key"}`,
 			want: bunnyDNSProviderConfig{SecretRef: "my-secret", SecretNamespace: "ns", SecretKey: "key"},
 		},
+		{name: "null zone ID", raw: `{"zoneId":null}`},
+		{name: "positive zone ID", raw: `{"zoneId":12345}`, want: bunnyDNSProviderConfig{ZoneID: &zoneID}},
+		{name: "zero zone ID", raw: `{"zoneId":0}`, wantErr: true},
+		{name: "negative zone ID", raw: `{"zoneId":-1}`, wantErr: true},
+		{name: "fractional zone ID", raw: `{"zoneId":1.5}`, wantErr: true},
+		{name: "quoted zone ID", raw: `{"zoneId":"12345"}`, wantErr: true},
+		{name: "overflowing zone ID", raw: `{"zoneId":999999999999999999999}`, wantErr: true},
 		{
 			name:    "invalid json",
 			raw:     `not-json`,
@@ -45,12 +55,15 @@ func TestLoadConfig(t *testing.T) {
 				if err == nil {
 					t.Fatalf("expected error, got nil")
 				}
+				if strings.Contains(tt.raw, "zoneId") && !strings.Contains(err.Error(), "zoneId") {
+					t.Errorf("error does not name zoneId: %v", err)
+				}
 				return
 			}
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if got != tt.want {
+			if !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("expected %+v, got %+v", tt.want, got)
 			}
 		})

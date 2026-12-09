@@ -41,6 +41,7 @@ type bunnyDNSProviderConfig struct {
 	SecretRef       string `json:"secretRef"`
 	SecretNamespace string `json:"secretNamespace"`
 	SecretKey       string `json:"secretKey"`
+	ZoneID          *int   `json:"zoneId"`
 }
 
 func (n *bunnyDNSProviderSolver) Name() string {
@@ -137,7 +138,11 @@ func (n *bunnyDNSProviderSolver) getClient(cr *v1alpha1.ChallengeRequest) (*bunn
 	if apiKey == "" {
 		return nil, fmt.Errorf("key %q in secret %q/%q is empty", key, secretNs, cfg.SecretRef)
 	}
-	return bunny.NewClient(apiKey), nil
+	var zoneID int
+	if cfg.ZoneID != nil {
+		zoneID = *cfg.ZoneID
+	}
+	return bunny.NewClient(apiKey, zoneID), nil
 }
 
 func stringFromSecretData(secretData map[string][]byte, key string) (string, error) {
@@ -155,6 +160,9 @@ func loadConfig(cfgJSON *extapi.JSON) (bunnyDNSProviderConfig, error) {
 	}
 	if err := json.Unmarshal(cfgJSON.Raw, &cfg); err != nil {
 		return cfg, fmt.Errorf("error decoding solver config: %w", err)
+	}
+	if cfg.ZoneID != nil && *cfg.ZoneID <= 0 {
+		return cfg, fmt.Errorf("zoneId must be a positive integer")
 	}
 	return cfg, nil
 }

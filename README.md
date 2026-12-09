@@ -44,7 +44,11 @@ spec:
           config:
             secretRef: bunny-api
             secretNamespace: cert-manager
+            # zoneId: 12345
 ```
+
+For a token scoped to one DNS zone, uncomment `zoneId` and set it to the zone’s positive integer ID (no quotes). The webhook reads that zone directly during presentation and cleanup, without calling the zone list endpoint. The token must be able to read the zone and create and delete its TXT records. Omit `zoneId` to keep automatic zone discovery.
+
 For more details, please refer to [https://cert-manager.io/docs/configuration/acme/dns01/webhook/](https://cert-manager.io/docs/configuration/acme/dns01/webhook/)
 
 Now, the actual webhook can be installed directly from the GitHub Container Registry (OCI) via Helm:

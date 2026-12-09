@@ -25,7 +25,7 @@ func TestTXTRecordManagementIntegration(t *testing.T) {
 		t.Skip("BUNNY_TEST_FQDN not set")
 	}
 
-	client := NewClient(apiKey)
+	client := NewClient(apiKey, 0)
 
 	txtValue := "cert-manager-webhook-test-value-" + fmt.Sprintf("%d", time.Now().UnixNano())
 

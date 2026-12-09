@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -366,5 +367,58 @@ func TestResolveZoneSelectsMatchingItem(t *testing.T) {
 	}
 	if zone.ID != 2 {
 		t.Fatalf("expected to select item with ID 2, got %d", zone.ID)
+	}
+}
+
+func TestResolveZoneByID(t *testing.T) {
+	const fqdn = "_acme-challenge.foo.example.com."
+	const valid = `{"Id":12345,"Domain":"example.com","Records":[{"Id":42}]}`
+	for _, tt := range []struct {
+		name, fqdn, body, wantErr string
+		status                    int
+	}{
+		{"nested host", fqdn, valid, "", http.StatusOK},
+		{"forbidden", fqdn, "", "403", http.StatusForbidden},
+		{"not found", fqdn, "", "404", http.StatusNotFound},
+		{"malformed", fqdn, "{", "decode", http.StatusOK},
+		{"missing ID", fqdn, `{"Domain":"example.com"}`, "received zone ID 0", http.StatusOK},
+		{"wrong ID", fqdn, `{"Id":5,"Domain":"example.com"}`, "received zone ID 5", http.StatusOK},
+		{"empty domain", fqdn, `{"Id":12345}`, "zone domain is empty", http.StatusOK},
+		{"outside zone", "_acme-challenge.notexample.com.", valid, "not within zone", http.StatusOK},
+		{"apex", "example.com.", valid, "zone apex", http.StatusOK},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.Method != http.MethodGet || r.URL.RequestURI() != "/dnszone/12345" {
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				w.WriteHeader(tt.status)
+				w.Write([]byte(tt.body))
+			}))
+			defer server.Close()
+			client := NewClient("test-key", 12345)
+			client.baseURL = server.URL + "/dnszone"
+			zone, host, err := client.ResolveZone(context.Background(), tt.fqdn)
+			if n := requests.Load(); n != 1 {
+				t.Errorf("expected one zone request, got %d", n)
+			}
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || !strings.Contains(err.Error(), "12345") {
+					t.Errorf("expected zone error containing %q and ID, got %v", tt.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if host != "_acme-challenge.foo" || len(zone.Records) != 1 || zone.Records[0].ID != 42 {
+				t.Errorf("unexpected host %q or zone records %+v", host, zone.Records)
+			}
+		})
 	}
 }

@@ -23,11 +23,13 @@ type Client struct {
 	apiKey     string
 	httpClient *http.Client
 	baseURL    string
+	zoneID     int // Zero enables zone discovery.
 }
 
-func NewClient(apiKey string) *Client {
+func NewClient(apiKey string, zoneID int) *Client {
 	return &Client{
 		apiKey: apiKey,
+		zoneID: zoneID,
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
@@ -110,7 +112,34 @@ func getHostFromZone(resolvedFQDN, zoneName string) (string, error) {
 	return host, nil
 }
 
+func (c *Client) resolveZoneByID(ctx context.Context, fqdn string) (*Zone, string, error) {
+	reqURL, err := url.JoinPath(c.baseURL, fmt.Sprint(c.zoneID))
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to build URL for zone %d: %w", c.zoneID, err)
+	}
+
+	body, err := c.doRequest(ctx, reqURL, http.MethodGet, nil)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to get zone %d: %w", c.zoneID, err)
+	}
+	var zone Zone
+	if err := json.Unmarshal(body, &zone); err != nil {
+		return nil, "", fmt.Errorf("unable to decode zone %d: %w", c.zoneID, err)
+	}
+	if zone.ID != c.zoneID {
+		return nil, "", fmt.Errorf("requested zone %d, received zone ID %d", c.zoneID, zone.ID)
+	}
+	host, err := getHostFromZone(fqdn, zone.Domain)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to derive host for zone %d: %w", c.zoneID, err)
+	}
+	return &zone, host, nil
+}
+
 func (c *Client) ResolveZone(ctx context.Context, fqdn string) (*Zone, string, error) {
+	if c.zoneID != 0 {
+		return c.resolveZoneByID(ctx, fqdn)
+	}
 	challengeDomain := strings.TrimSuffix(strings.TrimSpace(strings.ToLower(fqdn)), ".")
 	challengeDomain = strings.TrimPrefix(challengeDomain, "_acme-challenge.")
 
